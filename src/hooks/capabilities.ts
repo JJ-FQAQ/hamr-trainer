@@ -36,10 +36,11 @@ export function detectSupports(): SessionSupports {
   // navigator.vibrate is simply absent on iOS Safari. Do not ship a toggle for it.
   const vibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'
 
-  const speech =
-    typeof w.speechSynthesis === 'object' &&
-    w.speechSynthesis !== null &&
-    typeof w.SpeechSynthesisUtterance === 'function'
+  // `in` deliberately, NOT `window.speechSynthesis`. Reading the property runs
+  // its getter, which lazily builds the SpeechSynthesis object and can spawn a
+  // platform TTS service process just to answer "is this supported". Checking
+  // for the key answers the same question and touches nothing.
+  const speech = 'speechSynthesis' in w && typeof w.SpeechSynthesisUtterance === 'function'
 
   return { audioSession, wakeLock, vibrate, speech }
 }

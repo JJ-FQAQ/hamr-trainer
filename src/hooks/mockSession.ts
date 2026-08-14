@@ -43,7 +43,14 @@ function audioCtor(): AudioCtor | null {
 function createBeeper(getVolume: () => number) {
   let ctx: AudioContext | null = null
 
-  function ensure(): AudioContext | null {
+  /**
+   * ONLY `unlock()` may call this, and `unlock()` is only ever reached from a
+   * click handler. Constructing an AudioContext outside a user gesture is
+   * wrong on iOS (it starts suspended and stays there) and on macOS it makes
+   * coreaudiod open and close the output device — an audible amp click and
+   * several percent of a CPU for a stream that plays nothing.
+   */
+  function createInGesture(): AudioContext | null {
     if (ctx) return ctx
     const Ctor = audioCtor()
     if (!Ctor) return null
@@ -56,9 +63,9 @@ function createBeeper(getVolume: () => number) {
   }
 
   return {
-    /** Must be called from a gesture on iOS. */
+    /** Must be called from a gesture. This is the ONLY constructor call site. */
     async unlock(): Promise<void> {
-      const c = ensure()
+      const c = createInGesture()
       if (!c) return
       try {
         if (c.state === 'suspended') await c.resume()
@@ -67,7 +74,8 @@ function createBeeper(getVolume: () => number) {
       }
     },
     beep(freq = 880, durationMs = 120): void {
-      const c = ensure()
+      // Never constructs. If the gesture never happened, this is a silent no-op.
+      const c = ctx
       if (!c || c.state !== 'running') return
       try {
         const osc = c.createOscillator()
