@@ -219,7 +219,25 @@ export class WorkoutRunner {
   private currentIntervalMs: number | undefined
   private shuttleInLevel: number | undefined
   private shuttleInStep: number | undefined
-  private globalShuttle = 0
+  /**
+   * Shuttles credited by `shuttle` EVENTS. Read straight off the event's own
+   * `globalShuttle`, which the compiler numbers over timed shuttles only.
+   */
+  private timedShuttlesDone = 0
+  /**
+   * Shuttles credited by COMPLETED manual holds. Counted separately because a
+   * `manual` step emits no events at all, so nothing would ever move the timed
+   * counter — a Turn Technique run would finish reporting 0 shuttles and 0
+   * metres against a `totalShuttles` of 12.
+   *
+   * Kept as a second counter rather than folded into the timed one: the
+   * compiler's `event.globalShuttle` is an absolute number, not an increment,
+   * so in a mixed workout (manual step, then shuttles) assigning it would
+   * REGRESS the total — 2 manual shuttles, then the first timed shuttle
+   * arrives carrying `globalShuttle: 1`. Summing two independent counters is
+   * the only version that survives interleaving.
+   */
+  private manualShuttlesDone = 0
   private stepIndex = 0
   private roundIndex = 0
   private resting = false
@@ -270,7 +288,8 @@ export class WorkoutRunner {
     this.currentIntervalMs = undefined
     this.shuttleInLevel = undefined
     this.shuttleInStep = undefined
-    this.globalShuttle = 0
+    this.timedShuttlesDone = 0
+    this.manualShuttlesDone = 0
     this.stepIndex = 0
     this.roundIndex = 0
     this.resting = false
@@ -316,6 +335,11 @@ export class WorkoutRunner {
   advanceManual(): boolean {
     if (this.status !== 'holding') return false
     this.pauseOffsetMs += this.clock.now() - this.pausedAtMs
+    // Credit the hold's shuttles HERE, not on entering it: leaving is the only
+    // moment the work is actually done. A run stopped mid-hold therefore does
+    // not get paid for the round the user never finished. Credit before the
+    // status notification so the first snapshot the UI sees already counts it.
+    if (this.activeHold) this.manualShuttlesDone += this.activeHold.count
     this.activeHold = null
     this.status = 'running'
     this.notifyStatus()
@@ -424,7 +448,7 @@ export class WorkoutRunner {
         this.currentLevel = event.level
         this.shuttleInLevel = event.shuttleInLevel
         this.shuttleInStep = event.shuttleInStep
-        this.globalShuttle = event.globalShuttle ?? this.globalShuttle
+        this.timedShuttlesDone = event.globalShuttle ?? this.timedShuttlesDone
         this.currentIntervalMs = event.meta?.intervalMs as number | undefined
         this.resting = false
         break
@@ -515,7 +539,7 @@ export class WorkoutRunner {
       level: this.currentLevel,
       shuttleInLevel: this.shuttleInLevel,
       shuttleInStep: this.shuttleInStep,
-      globalShuttle: this.globalShuttle,
+      globalShuttle: this.timedShuttlesDone + this.manualShuttlesDone,
       totalShuttles: this.compiled.totalShuttles,
       currentIntervalMs: this.currentIntervalMs,
       msUntilNextBeep: this.msUntilNextBeep(),

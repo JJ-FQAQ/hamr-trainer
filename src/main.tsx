@@ -2,6 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { registerServiceWorker } from './pwa/registerSW'
+
+/** The app's dark background, `--bg` in index.css. index.html and the manifest
+ *  carry the same value so the iOS status bar shows no seam above the page. */
+const THEME_COLOR_DARK = '#07090c'
 
 /**
  * `env(safe-area-inset-*)` reports 0 unless the viewport meta carries
@@ -23,7 +28,7 @@ function ensureViewport(): void {
   if (!document.querySelector('meta[name="theme-color"]')) {
     const theme = document.createElement('meta')
     theme.name = 'theme-color'
-    theme.content = '#07090c'
+    theme.content = THEME_COLOR_DARK
     document.head.appendChild(theme)
   }
 
@@ -37,3 +42,11 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+/**
+ * Offline support. Registered AFTER the first render is queued so precaching
+ * never competes with the paint, and deliberately not awaited: a failed
+ * registration costs offline mode, not the app. `registerServiceWorker`
+ * already swallows its own errors and no-ops outside a secure context.
+ */
+void registerServiceWorker()

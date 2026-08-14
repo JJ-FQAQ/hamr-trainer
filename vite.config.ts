@@ -10,8 +10,17 @@ import { VitePWA } from 'vite-plugin-pwa'
  */
 const BASE = '/hamr-trainer/'
 
-/** Dark, because this is a field tool used outdoors and at 0500. */
-const THEME_COLOR = '#0B1017'
+/**
+ * Dark, because this is a field tool used outdoors and at 0500.
+ *
+ * This is `--bg` from src/index.css, verbatim. The manifest, the `theme-color`
+ * meta in index.html, the pre-mount background and `useTheme`'s runtime value
+ * must all be this exact colour: iOS tints the status bar with theme_color and
+ * paints the page under it (`black-translucent` + `viewport-fit=cover`), so any
+ * disagreement shows up as a visible horizontal seam across the top of a
+ * standalone install.
+ */
+const THEME_COLOR = '#07090c'
 
 export default defineConfig({
   base: BASE,

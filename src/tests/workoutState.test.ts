@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { TURN_TECHNIQUE } from '../data/presets'
 import { shuttleIntervalMs } from '../engine/hamrTiming'
 import type { Workout } from '../engine/workoutScheduler'
-import { compileWorkout, restStep, shuttlesStep } from '../engine/workoutScheduler'
+import { compileWorkout, manualStep, restStep, shuttlesStep } from '../engine/workoutScheduler'
 import type { RunnerNotification } from '../engine/workoutState'
 import { WorkoutRunner } from '../engine/workoutState'
 import { FakeClock } from './fakeClock'
@@ -367,6 +367,87 @@ describe('WorkoutRunner — self-paced steps', () => {
     expect(runner.advanceManual()).toBe(false)
     runner.start()
     expect(runner.advanceManual()).toBe(false)
+  })
+
+  /**
+   * REGRESSION: a `manual` step counts toward `compiled.totalShuttles` but
+   * emits no `shuttle` events, and the runner only ever credited shuttles from
+   * events. Turn Technique is all manual steps, so it ran to completion with
+   * globalShuttle stuck at 0 and the results screen said "0 shuttles, 0 m".
+   */
+  it('credits a completed manual hold toward globalShuttle', () => {
+    const compiled = compileWorkout(TURN_TECHNIQUE, NO_COUNTDOWN)
+    const clock = new FakeClock(0)
+    const runner = new WorkoutRunner({ compiled, clock })
+
+    runner.start()
+    expect(compiled.totalShuttles).toBe(12)
+    expect(runner.getSnapshot().globalShuttle).toBe(0)
+
+    let guard = 0
+    let creditedAfterFirstHold = -1
+    while (runner.getStatus() !== 'complete' && guard < 50) {
+      guard += 1
+      if (runner.getStatus() === 'holding') {
+        clock.advance(8_000)
+        runner.advanceManual()
+        if (creditedAfterFirstHold < 0) {
+          creditedAfterFirstHold = runner.getSnapshot().globalShuttle
+        }
+      } else {
+        clock.runAll()
+      }
+    }
+
+    // Credited per hold as it is finished, not all at once at the end.
+    expect(creditedAfterFirstHold).toBe(2)
+    expect(runner.getStatus()).toBe('complete')
+    expect(runner.getSnapshot().globalShuttle).toBe(12)
+  })
+
+  it('does not credit a manual hold the user never finished', () => {
+    const compiled = compileWorkout(TURN_TECHNIQUE, NO_COUNTDOWN)
+    const clock = new FakeClock(0)
+    const runner = new WorkoutRunner({ compiled, clock })
+
+    runner.start()
+    expect(runner.getStatus()).toBe('holding')
+    clock.advance(4_000)
+    runner.stop()
+
+    expect(runner.getSnapshot().globalShuttle).toBe(0)
+  })
+
+  /**
+   * The compiler numbers `event.globalShuttle` over TIMED shuttles only, and it
+   * is an absolute number rather than an increment. Folding manual shuttles
+   * into the same counter would make the total go BACKWARDS here: 2 after the
+   * hold, then the first timed shuttle arrives carrying `globalShuttle: 1`.
+   */
+  it('never regresses the count in a workout that mixes manual and timed steps', () => {
+    const compiled = compileWorkout(
+      makeWorkout([manualStep('turns', 2), restStep(30_000), shuttlesStep(5, 3)]),
+      NO_COUNTDOWN,
+    )
+    const clock = new FakeClock(500)
+    const runner = new WorkoutRunner({ compiled, clock })
+    const seen: number[] = []
+    runner.addListener(() => seen.push(runner.getSnapshot().globalShuttle))
+
+    runner.start()
+    expect(runner.getStatus()).toBe('holding')
+    clock.advance(9_000)
+    runner.advanceManual()
+    expect(runner.getSnapshot().globalShuttle).toBe(2)
+    clock.runAll()
+
+    expect(runner.getStatus()).toBe('complete')
+    expect(compiled.totalShuttles).toBe(5)
+    expect(runner.getSnapshot().globalShuttle).toBe(5)
+    // Monotonic the whole way through — never 2 -> 1.
+    for (let i = 1; i < seen.length; i += 1) {
+      expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1])
+    }
   })
 })
 

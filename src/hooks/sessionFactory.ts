@@ -1,36 +1,45 @@
 /**
  * sessionFactory.ts — THE ONLY BINDING SITE between the UI and the engine.
  *
- * ============================================================================
- * TO SWAP IN PHASE 2A's REAL ENGINE, change the SWAP line below to:
+ * Nothing in the UI imports a session implementation directly: every screen
+ * goes through `useWorkoutSession`, which goes through here. That is what made
+ * the placeholder swap a one-line change.
  *
- *     export { createWorkoutSession } from '../engine/session'
- *
- * and set USING_MOCK_SESSION to false. Nothing else in the UI imports a
- * session implementation — every screen goes through `useWorkoutSession`,
- * which goes through here.
- * ============================================================================
+ * WIRED TO THE REAL ENGINE (Phase 3). The placeholder that stood in for it
+ * while the UI and the audio engine were built in parallel is gone — see
+ * `src/hooks/mockSession.ts` in git history if you ever need to render the
+ * screens without the audio layer. It was deleted rather than left in place
+ * because a stale binding here is invisible: the app runs, it just runs with a
+ * bare oscillator, no wake lock and no voice cues, and nothing on screen says
+ * so once the banner below is off.
  *
  * No adapter is needed. `sessionContract.ts` was written against the real
  * module's field names (`roundCount`, `restSecondsRemaining`, `manualHold`,
- * `highestLevel: number`, `readonly compiled`), and 2A's types are a strict
- * superset of this contract:
+ * `highestLevel: number`, `readonly compiled`), and the engine's types are a
+ * strict superset of that contract:
  *
- *   - their `SessionStatus` union is identical
- *   - their `SessionSnapshot` has every field here, plus extras we ignore
- *   - their `supports` object is identical
- *   - their `createWorkoutSession(workout, settings: Settings, overrides?)`
- *     accepts our `SessionSettings` because it extends `Settings`, and the
- *     third parameter is optional
+ *   - `SessionStatus` is the same seven-member union
+ *   - `SessionSnapshot` has every field the contract names, plus extras
+ *     (`runnerStatus`, `nextLevel`, `intervalMs`, `audioState`, `wakeLock`, …)
+ *     that the UI simply ignores
+ *   - `supports` is the same four booleans
+ *   - `createWorkoutSession(workout, settings: Settings, overrides?)` accepts
+ *     our `SessionSettings` because it extends `Settings`, and the third
+ *     parameter is optional
  *
- * So the structural assignment below typechecks as-is against either one.
+ * The annotated re-export below is the check: if the engine ever drifts from
+ * the contract, this line stops compiling instead of failing at runtime.
  */
 
-import { createMockWorkoutSession } from './mockSession'
+import { createWorkoutSession as createRealWorkoutSession } from '../engine/session'
 import type { CreateWorkoutSession } from './sessionContract'
 
-// SWAP: replace this binding with the real engine.
-export const createWorkoutSession: CreateWorkoutSession = createMockWorkoutSession
+export const createWorkoutSession: CreateWorkoutSession = createRealWorkoutSession
 
-/** True while the UI is running on the placeholder engine. */
-export const USING_MOCK_SESSION = true
+/**
+ * False since Phase 3. Kept (rather than deleted along with the mock) so the
+ * Settings screen keeps its explicit "this is a placeholder" banner wired up:
+ * if anyone ever binds a stand-in here again, flipping this back to `true` is
+ * how they tell the user, and the flag exists to be flipped.
+ */
+export const USING_MOCK_SESSION = false

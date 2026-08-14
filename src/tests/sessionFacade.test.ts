@@ -237,6 +237,38 @@ describe('self-paced steps', () => {
     expect(session.getSnapshot().status).toBe('resting')
     session.dispose()
   })
+
+  /**
+   * REGRESSION: Turn Technique is nothing but `manual` steps, which emit no
+   * `shuttle` events. The runner only counted events, so the workout completed
+   * with globalShuttle 0 — and since the results screen reads shuttles and
+   * distance straight off the final snapshot, it reported "0 shuttles, 0 m"
+   * for a session the user had just spent ten minutes on.
+   */
+  it('finishes Turn Technique with real shuttles and real distance', async () => {
+    const { clock, session } = bareRig(TURN_TECHNIQUE)
+    await session.start()
+
+    let guard = 0
+    while (session.getSnapshot().status !== 'complete' && guard < 60) {
+      guard += 1
+      if (session.getSnapshot().status === 'holding') {
+        clock.advance(8_000) // the user runs the pair, then taps Next
+        session.advanceManual()
+      } else {
+        clock.runAll()
+      }
+    }
+
+    const done = session.getSnapshot()
+    expect(done.status).toBe('complete')
+    expect(done.totalShuttles).toBe(12)
+    expect(done.globalShuttle).toBeGreaterThan(0)
+    expect(done.globalShuttle).toBe(12)
+    expect(done.totalMeters).toBeGreaterThan(0)
+    expect(done.totalMeters).toBe(240) // 12 x 20 m
+    session.dispose()
+  })
 })
 
 /* ------------------------------------------------------------------ audio */
