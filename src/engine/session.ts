@@ -50,7 +50,8 @@
  *   countdownSeconds          -> compileWorkout (timeline head)
  *   halfwayCueEnabled         -> compileWorkout (midpoint events)
  *   keepScreenAwake           -> wakeLock.request / release
- *   theme, units, lastWorkoutId -> UI only, never reach this file
+ *   theme                     -> useTheme() in the shell; never reaches here
+ *   units, lastWorkoutId      -> NOT CONSUMED ANYWHERE. See localStorage.ts.
  */
 
 import { compileWorkout } from './workoutScheduler'

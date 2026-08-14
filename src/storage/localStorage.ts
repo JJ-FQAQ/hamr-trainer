@@ -167,7 +167,19 @@ export interface Settings {
   halfwayCueEnabled: boolean
   keepScreenAwake: boolean
   theme: 'dark' | 'light' | 'system'
+  /**
+   * NOT CONSUMED. Stored and clamped, but `formatDistance()` is unconditionally
+   * metric and takes no units argument, so switching this changes nothing. It is
+   * kept (rather than dropped from exported backups) but has no control on the
+   * Settings screen, so nobody is being shown a switch that lies. Honouring it
+   * means threading units through `formatDistance` and all five readouts.
+   */
   units: 'metric' | 'imperial'
+  /**
+   * NOT CONSUMED. The app reads and writes the standalone `hamr.lastWorkoutId`
+   * key (`getLastWorkoutId` / `setLastWorkoutId`) and never this field. Kept for
+   * backup compatibility; it is the standalone key that is authoritative.
+   */
   lastWorkoutId: string | null
 }
 

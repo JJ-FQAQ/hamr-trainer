@@ -414,7 +414,11 @@ describe('the settings that gate cues', () => {
     runToEnd(): void
   }
 
-  function cueRig(workout: Workout, settings: Partial<Settings> = {}): CueRig {
+  function cueRig(
+    workout: Workout,
+    settings: Partial<Settings> = {},
+    hardware: { vibrate?: (pattern: number | number[]) => boolean } = {},
+  ): CueRig {
     const clock = new FakeClock(1_000)
     const audio = new RecordingAudio(clock, { volume: DEFAULT_SETTINGS.volume })
     const voice = createRecordingVoiceScope()
@@ -426,7 +430,7 @@ describe('the settings that gate cues', () => {
         clock,
         audio,
         voice: createVoiceEngine({ scope: voice.scope }),
-        haptics: createHaptics({ scope: { vibrate: null } }),
+        haptics: createHaptics({ scope: { vibrate: hardware.vibrate ?? null } }),
         support: NO_SUPPORT,
         setInterval: (callback) => {
           pumps.push(callback)
@@ -543,6 +547,29 @@ describe('the settings that gate cues', () => {
 
     expect(withCountdown.cues.filter((k) => k === 'countdown')).toHaveLength(3)
     expect(without.cues.filter((k) => k === 'countdown')).toHaveLength(0)
+  })
+
+  it('buzzes on a device that can vibrate, and only while the switch is on', async () => {
+    async function pulsesFor(vibrationEnabled: boolean): Promise<Array<number | number[]>> {
+      const pulses: Array<number | number[]> = []
+      const rig = cueRig(
+        TWO_ROUNDS,
+        { vibrationEnabled },
+        {
+          vibrate: (pattern) => {
+            pulses.push(pattern)
+            return true
+          },
+        },
+      )
+      await rig.session.start()
+      rig.runToEnd()
+      rig.session.dispose()
+      return pulses
+    }
+
+    expect((await pulsesFor(true)).length).toBeGreaterThan(0)
+    expect(await pulsesFor(false)).toEqual([])
   })
 
   it('applies a mid-session toggle to cues that are not queued yet', async () => {
