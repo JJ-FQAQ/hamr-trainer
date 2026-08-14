@@ -19,11 +19,17 @@ import type {
   AudioBufferLike,
   AudioBufferSourceNodeLike,
   AudioContextLike,
+  AudioEngine,
   AudioNodeLike,
   AudioParamLike,
+  CueKind,
   GainNodeLike,
   OscillatorNodeLike,
+  ScheduledCueHandle,
 } from '../audio/audioEngine'
+import { cueDurationSeconds } from '../audio/audioEngine'
+import { NO_SUPPORT } from '../audio/support'
+import type { SpeechSynthesisLike, SpeechUtteranceLike, VoiceScope } from '../audio/voice'
 
 export interface ParamEvent {
   type: 'set' | 'linear' | 'cancel'
@@ -217,6 +223,169 @@ export class FakeAudioContext implements AudioContextLike {
   removeEventListener(type: string, listener: () => void): void {
     this.listeners.get(type)?.delete(listener)
   }
+}
+
+/* ------------------------------------------------- recording audio engine */
+
+export interface RecordedCue {
+  kind: CueKind
+  /** AudioContext-domain time the cue was handed over for. */
+  at: number
+}
+
+/**
+ * An `AudioEngine` that writes down what it was asked to play instead of
+ * playing it. No `AudioContext` is constructed and nothing can make a sound.
+ *
+ * It exists so a test can compare the CUE SET a session produces with a setting
+ * on against the set it produces with the same setting off. Asserting on
+ * oscillator frequencies would work too, but it tests the tone table rather than
+ * the decision, and the decision is the thing that keeps breaking.
+ *
+ * It mirrors the real engine on the two behaviours the session depends on:
+ * `scheduleCue` refuses while muted (`enabled === false`) or before unlock, and
+ * `isReady()` is false until unlocked — which is what stops the cue scheduler
+ * from anchoring to a dead clock.
+ */
+export class RecordingAudio implements AudioEngine {
+  readonly cues: RecordedCue[] = []
+  readonly supports = NO_SUPPORT
+
+  private readonly clock: FakeClockLike
+  private readonly startMs: number
+  private readonly listeners = new Set<(state: string) => void>()
+  private unlocked = false
+  private enabled: boolean
+  private volume: number
+
+  constructor(clock: FakeClockLike, options: { enabled?: boolean; volume?: number } = {}) {
+    this.clock = clock
+    this.startMs = clock.now()
+    this.enabled = options.enabled ?? true
+    this.volume = options.volume ?? 1
+  }
+
+  /** Every cue kind handed over, in order. */
+  kinds(): CueKind[] {
+    return this.cues.map((cue) => cue.kind)
+  }
+
+  countOf(kind: CueKind): number {
+    return this.cues.reduce((n, cue) => (cue.kind === kind ? n + 1 : n), 0)
+  }
+
+  async unlock(): Promise<boolean> {
+    this.unlocked = true
+    this.emit()
+    return true
+  }
+
+  isUnlocked(): boolean {
+    return this.unlocked
+  }
+
+  isReady(): boolean {
+    return this.unlocked
+  }
+
+  currentTime(): number {
+    return (this.clock.now() - this.startMs) / 1000
+  }
+
+  state(): string {
+    return this.unlocked ? 'running' : 'suspended'
+  }
+
+  async resume(): Promise<boolean> {
+    this.unlocked = true
+    this.emit()
+    return true
+  }
+
+  scheduleCue(kind: CueKind, atContextTime: number): ScheduledCueHandle | null {
+    if (!this.enabled || !this.unlocked) return null
+    const at = Math.max(atContextTime, this.currentTime())
+    this.cues.push({ kind, at })
+    return { kind, atContextTime: at, endsAtContextTime: at + cueDurationSeconds(kind) }
+  }
+
+  playCue(kind: CueKind): ScheduledCueHandle | null {
+    return this.scheduleCue(kind, this.currentTime())
+  }
+
+  cancelPending(): void {
+    /* nothing is ringing in a recorder; the log is history, not a queue */
+  }
+
+  pendingCount(): number {
+    return 0
+  }
+
+  setVolume(volume: number): void {
+    this.volume = volume
+  }
+
+  getVolume(): number {
+    return this.volume
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled
+  }
+
+  isEnabled(): boolean {
+    return this.enabled
+  }
+
+  onStateChange(listener: (state: string) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  audioSessionApplied(): boolean {
+    return false
+  }
+
+  dispose(): void {
+    this.listeners.clear()
+  }
+
+  private emit(): void {
+    for (const listener of [...this.listeners]) listener(this.state())
+  }
+}
+
+/* --------------------------------------------------------- recording voice */
+
+/**
+ * A speech scope that records the phrases handed to it. `createVoiceEngine`
+ * primes itself with a single space inside `start()`, so that entry is filtered
+ * out of `spoken` — it is not a cue anyone hears.
+ */
+export function createRecordingVoiceScope(): { spoken: string[]; scope: VoiceScope } {
+  const spoken: string[] = []
+  const synthesis: SpeechSynthesisLike = {
+    speaking: false,
+    pending: false,
+    speak(utterance: SpeechUtteranceLike): void {
+      if (utterance.text.trim() !== '') spoken.push(utterance.text)
+    },
+    cancel(): void {
+      /* nothing is really talking */
+    },
+  }
+  const createUtterance = (text: string): SpeechUtteranceLike => ({
+    text,
+    rate: 1,
+    pitch: 1,
+    volume: 1,
+    lang: 'en-US',
+    onend: null,
+    onerror: null,
+  })
+  return { spoken, scope: { synthesis, createUtterance } }
 }
 
 /* -------------------------------------------------------- platform stubs */

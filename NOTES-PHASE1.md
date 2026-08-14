@@ -286,6 +286,8 @@ function setLastWorkoutId(id: string | null): void
 
 interface Settings {
   volume: number; beepEnabled: boolean; voiceCuesEnabled: boolean
+  levelAnnouncementEnabled: boolean                      // added after Phase 1
+  restWarning30Enabled: boolean; restWarning10Enabled: boolean   // ditto
   vibrationEnabled: boolean; countdownSeconds: number; halfwayCueEnabled: boolean
   keepScreenAwake: boolean; theme: 'dark'|'light'|'system'
   units: 'metric'|'imperial'; lastWorkoutId: string | null

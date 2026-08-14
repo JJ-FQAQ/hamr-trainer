@@ -3,6 +3,7 @@ import { L5_L6_BRIDGE } from '../data/presets'
 import { restStep, shuttlesStep } from '../engine/workoutScheduler'
 import {
   DEFAULT_SETTINGS,
+  LEGACY_UI_PREFS_KEY,
   STORAGE_KEYS,
   STORAGE_PREFIX,
   addHistoryEntry,
@@ -141,6 +142,72 @@ describe('settings', () => {
 
     expect(resetSettings()).toEqual(DEFAULT_SETTINGS)
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+  })
+
+  it('persists the three cue toggles like any other setting', () => {
+    const saved = saveSettings({
+      levelAnnouncementEnabled: false,
+      restWarning30Enabled: false,
+      restWarning10Enabled: true,
+    })
+    expect(saved.levelAnnouncementEnabled).toBe(false)
+    expect(saved.restWarning30Enabled).toBe(false)
+    expect(saved.restWarning10Enabled).toBe(true)
+    expect(loadSettings()).toEqual(saved)
+  })
+
+  it('defaults every cue toggle to on, and the halfway tick to off', () => {
+    expect(DEFAULT_SETTINGS.levelAnnouncementEnabled).toBe(true)
+    expect(DEFAULT_SETTINGS.restWarning30Enabled).toBe(true)
+    expect(DEFAULT_SETTINGS.restWarning10Enabled).toBe(true)
+    expect(DEFAULT_SETTINGS.halfwayCueEnabled).toBe(false)
+  })
+})
+
+/**
+ * The three cue toggles used to live in `hamr.uiPrefs`. Anyone upgrading has
+ * their answers in that blob and nowhere else, so a load that ignored it would
+ * quietly switch a warning the user had turned OFF back ON.
+ */
+describe('migrating the cue toggles out of hamr.uiPrefs', () => {
+  it('adopts the legacy answers when the settings blob has none', () => {
+    store.setItem(
+      LEGACY_UI_PREFS_KEY,
+      JSON.stringify({
+        levelAnnouncementEnabled: false,
+        restWarning30Enabled: false,
+        restWarning10Enabled: true,
+        firstRunDismissed: true,
+      }),
+    )
+    store.setItem(STORAGE_KEYS.settings, JSON.stringify({ volume: 0.5 }))
+
+    const settings = loadSettings()
+    expect(settings.levelAnnouncementEnabled).toBe(false)
+    expect(settings.restWarning30Enabled).toBe(false)
+    expect(settings.restWarning10Enabled).toBe(true)
+    expect(settings.volume).toBe(0.5) // unrelated settings survive
+
+    // Written through, so the legacy blob is read exactly once.
+    const stored = JSON.parse(store.getItem(STORAGE_KEYS.settings) as string)
+    expect(stored.restWarning30Enabled).toBe(false)
+  })
+
+  it('never overrides an answer the settings blob already has', () => {
+    store.setItem(LEGACY_UI_PREFS_KEY, JSON.stringify({ restWarning30Enabled: false }))
+    store.setItem(STORAGE_KEYS.settings, JSON.stringify({ restWarning30Enabled: true }))
+
+    expect(loadSettings().restWarning30Enabled).toBe(true)
+  })
+
+  it('falls back to the defaults when there is no legacy blob', () => {
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+  })
+
+  it('ignores a corrupt legacy blob instead of throwing', () => {
+    store.setItem(LEGACY_UI_PREFS_KEY, '{not json')
+    expect(() => loadSettings()).not.toThrow()
+    expect(loadSettings().restWarning30Enabled).toBe(true)
   })
 })
 

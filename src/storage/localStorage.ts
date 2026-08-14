@@ -30,6 +30,14 @@ export const STORAGE_KEYS = {
   lastWorkoutId: `${STORAGE_PREFIX}lastWorkoutId`,
 } as const
 
+/**
+ * Where the three cue toggles used to live, before they were folded into
+ * `Settings`. Read once, on the first load that finds them missing from the
+ * settings blob, so a user who had switched one OFF does not silently get it
+ * back ON. Never written to again.
+ */
+export const LEGACY_UI_PREFS_KEY = `${STORAGE_PREFIX}uiPrefs`
+
 /* ----------------------------------------------------------------- backend */
 
 export interface StorageLike {
@@ -126,15 +134,36 @@ export function generateId(prefix = 'id'): string {
 
 /* ---------------------------------------------------------------- settings */
 
+/**
+ * EVERY field here must have a consumer in `src/engine/` or `src/audio/`, and a
+ * test that fails if that consumer stops reading it. A persisted flag with no
+ * reader is a switch that lies to the user, and three of them shipped that way
+ * once already (`levelAnnouncementEnabled`, `restWarning30Enabled`,
+ * `restWarning10Enabled` lived in a separate `hamr.uiPrefs` blob, were merged
+ * into the object handed to `createWorkoutSession`, and were read by nothing —
+ * the compiler could not see it because they were extra properties on a value,
+ * not on an object literal). They are first-class `Settings` fields now
+ * precisely so that dropping a consumer is a type error rather than silence.
+ */
 export interface Settings {
   /** 0..1 master gain for the beep. */
   volume: number
   beepEnabled: boolean
   voiceCuesEnabled: boolean
+  /** Gates ONLY the spoken "Level 6"; the level-change tone always plays. */
+  levelAnnouncementEnabled: boolean
+  /** Gates the 30-s rest warning tone. 5-4-3-2-1 and GO are never gated. */
+  restWarning30Enabled: boolean
+  /** Gates the 10-s rest warning tone. 5-4-3-2-1 and GO are never gated. */
+  restWarning10Enabled: boolean
   vibrationEnabled: boolean
   /** Ticks before GO. */
   countdownSeconds: number
-  /** Extra cue at the halfway point of a shuttle. */
+  /**
+   * Extra tick at the midpoint between two shuttle beeps — the moment you
+   * should be level with the 10 m mark. Compiled into the timeline, so it
+   * applies to the NEXT workout started, not to one already running.
+   */
   halfwayCueEnabled: boolean
   keepScreenAwake: boolean
   theme: 'dark' | 'light' | 'system'
@@ -146,6 +175,9 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.8,
   beepEnabled: true,
   voiceCuesEnabled: true,
+  levelAnnouncementEnabled: true,
+  restWarning30Enabled: true,
+  restWarning10Enabled: true,
   vibrationEnabled: true,
   countdownSeconds: 3,
   halfwayCueEnabled: false,
@@ -165,6 +197,15 @@ function coerceSettings(input: unknown): Settings {
   }
   if (typeof raw.beepEnabled === 'boolean') out.beepEnabled = raw.beepEnabled
   if (typeof raw.voiceCuesEnabled === 'boolean') out.voiceCuesEnabled = raw.voiceCuesEnabled
+  if (typeof raw.levelAnnouncementEnabled === 'boolean') {
+    out.levelAnnouncementEnabled = raw.levelAnnouncementEnabled
+  }
+  if (typeof raw.restWarning30Enabled === 'boolean') {
+    out.restWarning30Enabled = raw.restWarning30Enabled
+  }
+  if (typeof raw.restWarning10Enabled === 'boolean') {
+    out.restWarning10Enabled = raw.restWarning10Enabled
+  }
   if (typeof raw.vibrationEnabled === 'boolean') out.vibrationEnabled = raw.vibrationEnabled
   if (typeof raw.countdownSeconds === 'number' && Number.isFinite(raw.countdownSeconds)) {
     out.countdownSeconds = Math.min(10, Math.max(0, Math.round(raw.countdownSeconds)))
@@ -179,8 +220,43 @@ function coerceSettings(input: unknown): Settings {
   return out
 }
 
+const MIGRATED_CUE_KEYS = [
+  'levelAnnouncementEnabled',
+  'restWarning30Enabled',
+  'restWarning10Enabled',
+] as const
+
+/**
+ * Pull the three cue toggles out of the old `hamr.uiPrefs` blob, but only for
+ * the keys the settings blob does not already carry. Returns null when there is
+ * nothing to migrate, which is the case for every load after the first.
+ */
+function legacyCueToggles(stored: unknown): Record<string, boolean> | null {
+  const raw = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : null
+  const missing = MIGRATED_CUE_KEYS.filter((key) => typeof raw?.[key] !== 'boolean')
+  if (missing.length === 0) return null
+
+  const legacy = readJson<unknown>(LEGACY_UI_PREFS_KEY, null)
+  if (!legacy || typeof legacy !== 'object') return null
+  const legacyRaw = legacy as Record<string, unknown>
+
+  const out: Record<string, boolean> = {}
+  for (const key of missing) {
+    if (typeof legacyRaw[key] === 'boolean') out[key] = legacyRaw[key]
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
 export function loadSettings(): Settings {
-  return coerceSettings(readJson<unknown>(STORAGE_KEYS.settings, null))
+  const stored = readJson<unknown>(STORAGE_KEYS.settings, null)
+  const legacy = legacyCueToggles(stored)
+  if (!legacy) return coerceSettings(stored)
+
+  const base = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
+  const merged = coerceSettings({ ...base, ...legacy })
+  // Write it back so the legacy blob is consulted exactly once.
+  writeJson(STORAGE_KEYS.settings, merged)
+  return merged
 }
 
 export function saveSettings(patch: Partial<Settings>): Settings {

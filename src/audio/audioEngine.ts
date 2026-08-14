@@ -102,6 +102,8 @@ export interface AudioContextLike {
 export type CueKind =
   /** Arrive at the far line. The heartbeat of the whole workout. */
   | 'shuttle'
+  /** Optional midpoint tick: be at the 10 m mark. Must not grab you. */
+  | 'halfway'
   /** The pace just changed. Must not be mistakable for a shuttle. */
   | 'levelChange'
   /** 3 / 2 / 1 tick. */
@@ -115,6 +117,7 @@ export type CueKind =
 
 export const CUE_KINDS: readonly CueKind[] = [
   'shuttle',
+  'halfway',
   'levelChange',
   'countdown',
   'go',
@@ -143,6 +146,7 @@ interface ToneSpec {
  * alone:
  *
  *   shuttle          1 note   1000 Hz  square    the metronome
+ *   halfway          1 note    520 Hz  sine      low, soft, under the beep
  *   levelChange      2 notes  rising   square    "something changed, and it's harder"
  *   countdown         1 note    660 Hz  triangle  soft tick, obviously not a shuttle
  *   go               1 note   1320 Hz  square    highest + longest single tone
@@ -156,6 +160,9 @@ interface ToneSpec {
  */
 const CUE_VOICES: Record<CueKind, readonly ToneSpec[]> = {
   shuttle: [{ offset: 0, durationMs: 120, freq: 1000, type: 'square', gain: 0.85 }],
+  // Deliberately the quietest, lowest, dullest cue in the set: it lands
+  // between two shuttle beeps and must never be mistaken for one of them.
+  halfway: [{ offset: 0, durationMs: 70, freq: 520, type: 'sine', gain: 0.35 }],
   levelChange: [
     { offset: 0, durationMs: 130, freq: 700, type: 'square', gain: 0.85 },
     { offset: 0.17, durationMs: 240, freq: 1100, type: 'square', gain: 0.9 },

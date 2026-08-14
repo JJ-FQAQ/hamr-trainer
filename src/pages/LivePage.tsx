@@ -1,5 +1,5 @@
 /**
- * LivePage.tsx — the screen Jin reads from 20 m away, sweaty and gasping.
+ * LivePage.tsx — the screen you read from 20 m away, sweaty and gasping.
  *
  * Size hierarchy is the whole design: LEVEL, then SHUTTLE n / total, then
  * ROUND n / total, then the beep bar. Everything else is a small footer strip.

@@ -6,11 +6,9 @@
  * coerces and clamps everything on the way in.
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { DEFAULT_SETTINGS, loadSettings, resetSettings, saveSettings } from '../storage/localStorage'
 import type { Settings } from '../storage/localStorage'
-import type { SessionSettings } from './sessionContract'
-import type { UiPrefs } from './useUiPrefs'
 
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(() => {
@@ -30,17 +28,4 @@ export function useSettings() {
   }, [])
 
   return { settings, updateSettings, restoreDefaults }
-}
-
-/** Merge the stored settings with the UI-only toggles into one session input. */
-export function useSessionSettings(settings: Settings, prefs: UiPrefs): SessionSettings {
-  return useMemo(
-    () => ({
-      ...settings,
-      levelAnnouncementEnabled: prefs.levelAnnouncementEnabled,
-      restWarning30Enabled: prefs.restWarning30Enabled,
-      restWarning10Enabled: prefs.restWarning10Enabled,
-    }),
-    [settings, prefs],
-  )
 }

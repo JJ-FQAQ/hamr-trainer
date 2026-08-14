@@ -33,6 +33,24 @@
  * No audio session API, no wake lock, no vibration, no speech — the workout
  * still runs, and `supports` tells the UI which switches to hide rather than
  * offer as dead controls.
+ *
+ * WHERE EVERY SETTING IS CONSUMED
+ *
+ * A switch the user can flip that changes nothing is worse than no switch, so
+ * this is the full map — if you add a field to `Settings`, it gets a line here
+ * and a test that fails when the line stops being true.
+ *
+ *   volume                    -> audio.setVolume
+ *   beepEnabled               -> audio.setEnabled (master mute)
+ *   voiceCuesEnabled          -> voice engine enabled
+ *   levelAnnouncementEnabled  -> phraseFor(), spoken level only, tone unaffected
+ *   restWarning30Enabled      -> cueForEvent(), drops the 30 s warning cue
+ *   restWarning10Enabled      -> cueForEvent(), drops the 10 s warning cue
+ *   vibrationEnabled          -> haptics enabled
+ *   countdownSeconds          -> compileWorkout (timeline head)
+ *   halfwayCueEnabled         -> compileWorkout (midpoint events)
+ *   keepScreenAwake           -> wakeLock.request / release
+ *   theme, units, lastWorkoutId -> UI only, never reach this file
  */
 
 import { compileWorkout } from './workoutScheduler'
@@ -43,7 +61,7 @@ import { shuttleIntervalMs, shuttlesToMeters } from './hamrTiming'
 import type { Settings } from '../storage/localStorage'
 import { createAudioEngine } from '../audio/audioEngine'
 import type { AudioEngine, CueKind } from '../audio/audioEngine'
-import { createCueScheduler } from '../audio/cueScheduler'
+import { createCueScheduler, defaultCueFor } from '../audio/cueScheduler'
 import type { CueScheduler } from '../audio/cueScheduler'
 import { createVoiceEngine, levelPhrase, VOICE_LINES } from '../audio/voice'
 import type { VoiceEngine } from '../audio/voice'
@@ -225,10 +243,20 @@ function hapticFor(event: ScheduledEvent): HapticPattern | null {
   }
 }
 
-/** Short phrase for an event, or null for the many events that stay silent. */
-function phraseFor(event: ScheduledEvent): string | null {
+/**
+ * Short phrase for an event, or null for the many events that stay silent.
+ *
+ * `levelAnnouncement` gates the SPOKEN level only. The level-change TONE is
+ * queued by the cue scheduler on a different path entirely and is not affected
+ * — someone who turns the voice off still has to be told the pace changed.
+ */
+function phraseFor(
+  event: ScheduledEvent,
+  options: { levelAnnouncement: boolean },
+): string | null {
   switch (event.kind) {
     case 'levelChange': {
+      if (!options.levelAnnouncement) return null
       const to = (event.meta?.toLevel ?? event.level) as number | undefined
       return typeof to === 'number' ? levelPhrase(to) : null
     }
@@ -256,6 +284,9 @@ export function createWorkoutSession(
 
   const compiled = compileWorkout(workout, {
     countdownSeconds: current.countdownSeconds,
+    // Compile-time, so this one alone cannot be changed mid-workout: the
+    // timeline it would have to add events to is already running.
+    halfwayCue: current.halfwayCueEnabled,
   })
   const supports = overrides.support ?? detectSupport()
 
@@ -275,11 +306,50 @@ export function createWorkoutSession(
   const ownsWakeLock = !overrides.wakeLock
   const wakeLock = overrides.wakeLock ?? createWakeLockManager()
 
+  // Apply the settings to whatever we ended up with, rather than only to the
+  // engines constructed above. An INJECTED engine used to keep its own idea of
+  // volume / mute / voice / vibration, so `beepEnabled: false` silently played
+  // sound on any path that supplied its own audio engine. Settings are the
+  // authority; where the object came from is not the settings' business.
+  audio.setVolume(current.volume)
+  audio.setEnabled(current.beepEnabled)
+  voice.setEnabled(current.voiceCuesEnabled)
+  haptics.setEnabled(current.vibrationEnabled)
+
   const runner: WorkoutRunner = createWorkoutRunner({ compiled, clock })
+
+  /**
+   * The rest-warning gate.
+   *
+   * A `restWarning` event carries the seconds it is announcing, so switching one
+   * off is a matter of returning null for that mark and letting every other mark
+   * through untouched. Two rules are deliberate:
+   *
+   *   - Only 30 and 10 are gateable. The 5-4-3-2-1 run-in and the GO that ends
+   *     the rest are how you know when to be back on the line, so they are not
+   *     anyone's to turn off.
+   *   - `current` is read HERE, at map time, not captured at construction, so a
+   *     toggle applies to everything not yet handed to the audio thread. Cues
+   *     inside the ~25 s lookahead were queued under the old answer and will
+   *     still sound; that is the cost of the lookahead, not a bug.
+   */
+  function cueForEvent(
+    event: ScheduledEvent,
+    index: number,
+    events: readonly ScheduledEvent[],
+  ): CueKind | null {
+    if (event.kind === 'restWarning') {
+      const seconds = event.meta?.secondsRemaining
+      if (seconds === 30 && !current.restWarning30Enabled) return null
+      if (seconds === 10 && !current.restWarning10Enabled) return null
+    }
+    return defaultCueFor(event, index, events)
+  }
 
   const scheduler: CueScheduler = createCueScheduler({
     events: compiled.events,
     audio,
+    cueFor: cueForEvent,
     now: () => clock.now(),
     elapsedMs: () => runner.elapsedMs(),
     tickMs: overrides.tickMs,
@@ -451,7 +521,9 @@ export function createWorkoutSession(
           /* haptics are decoration */
         }
         try {
-          const phrase = phraseFor(event)
+          const phrase = phraseFor(event, {
+            levelAnnouncement: current.levelAnnouncementEnabled,
+          })
           if (phrase) voice.speak(phrase)
         } catch {
           /* voice is decoration */
@@ -599,6 +671,16 @@ export function createWorkoutSession(
       // the following ~2 s whether or not this promise is awaited.
     },
 
+    /**
+     * Everything except `halfwayCueEnabled` and `countdownSeconds` applies to a
+     * running session. Those two are compiled into the timeline at construction
+     * and only take effect on the next workout started.
+     *
+     * `levelAnnouncementEnabled`, `restWarning30Enabled` and
+     * `restWarning10Enabled` need no imperative call here: `phraseFor` and
+     * `cueForEvent` read `current` every time they run, so assigning it above is
+     * the whole update.
+     */
     updateSettings(patch: Partial<Settings>): void {
       current = { ...current, ...patch }
       if (patch.volume !== undefined) audio.setVolume(current.volume)

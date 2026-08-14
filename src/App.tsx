@@ -27,7 +27,7 @@ import { FULL_HAMR_SIMULATION } from './data/presets'
 import type { Workout } from './engine/workoutScheduler'
 import { listCustomWorkouts, listHistory, setLastWorkoutId } from './storage/localStorage'
 import type { HistoryEntry } from './storage/localStorage'
-import { useSessionSettings, useSettings } from './hooks/useSettings'
+import { useSettings } from './hooks/useSettings'
 import { useTheme } from './hooks/useTheme'
 import { useUiPrefs } from './hooks/useUiPrefs'
 import { useWorkoutSession } from './hooks/useWorkoutSession'
@@ -39,8 +39,7 @@ export default function App() {
   const { prefs, updatePrefs } = useUiPrefs()
   useTheme(settings.theme)
 
-  const sessionSettings = useSessionSettings(settings, prefs)
-  const live = useWorkoutSession(sessionSettings)
+  const live = useWorkoutSession(settings)
 
   const [tab, setTab] = useState<TabId>('train')
   const [customWorkouts, setCustomWorkouts] = useState<Workout[]>(() => listCustomWorkouts())
@@ -171,8 +170,6 @@ export default function App() {
           <SettingsPage
             settings={settings}
             updateSettings={updateSettings}
-            prefs={prefs}
-            updatePrefs={updatePrefs}
             supports={live.supports}
             onRestoreDefaults={restoreDefaults}
             onShowFirstRun={() => {

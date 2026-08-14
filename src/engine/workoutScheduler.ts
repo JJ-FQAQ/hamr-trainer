@@ -37,6 +37,8 @@ export interface Workout {
 export type ScheduledEventKind =
   | 'countdown'
   | 'shuttle'
+  /** Midpoint between two shuttle beeps. Only emitted when asked for. */
+  | 'halfway'
   | 'levelChange'
   | 'restStart'
   | 'restWarning'
@@ -87,6 +89,13 @@ export interface CompileOptions {
   countdownIntervalMs?: number
   /** Seconds-remaining marks announced during a rest step. */
   restWarningSeconds?: number[]
+  /**
+   * Emit a `halfway` event at the midpoint of every shuttle interval — the
+   * instant the runner should be level with the 10 m mark. Off by default:
+   * it doubles the event count in a shuttles step, and a cue between beeps is
+   * a distraction for anyone who does not want it.
+   */
+  halfwayCue?: boolean
 }
 
 export const DEFAULT_COUNTDOWN_SECONDS = 3
@@ -173,6 +182,9 @@ export function summarizeWorkout(workout: Workout): WorkoutSummary {
  *    exactly `shuttleIntervalMs(L)` apart. The beep marks the moment the runner
  *    must ARRIVE at the far line, so the first shuttle of a step fires ONE FULL
  *    INTERVAL after the step begins — never at the step boundary itself.
+ *  - With `halfwayCue`, each shuttle also gets a `halfway` event half an
+ *    interval before its beep. It carries no `globalShuttle` — it is a pacing
+ *    tick, never a completed shuttle.
  *  - `levelChange` fires at a step boundary only when the level actually differs
  *    from the previous shuttle step. The first shuttle step of a workout does
  *    not get one (nothing changed yet).
@@ -195,6 +207,7 @@ export function compileWorkout(
   const restWarningSeconds = options.restWarningSeconds ?? [
     ...DEFAULT_REST_WARNING_SECONDS,
   ]
+  const halfwayCue = options.halfwayCue ?? false
 
   const events: ScheduledEvent[] = []
   const manualHolds: ManualHoldPoint[] = []
@@ -253,6 +266,19 @@ export function compileWorkout(
         globalShuttle += 1
         timedShuttles += 1
         shuttleInLevel += 1
+        if (halfwayCue) {
+          // Half an interval BEFORE this shuttle's beep. Carries no
+          // `globalShuttle`: it is a pacing tick, not a completed shuttle, and
+          // nothing downstream may credit distance for it.
+          events.push({
+            atMs: cursor + (i - 0.5) * interval,
+            kind: 'halfway',
+            level: step.level,
+            shuttleInStep: i,
+            stepIndex,
+            meta: { intervalMs: interval },
+          })
+        }
         events.push({
           // Absolute: cursor + i*interval, NOT previous + interval. Rounding
           // error cannot accumulate across a step this way.

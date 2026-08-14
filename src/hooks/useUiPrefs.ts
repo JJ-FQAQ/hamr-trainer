@@ -1,29 +1,26 @@
 /**
- * useUiPrefs.ts — UI-only preferences that Phase 1's `Settings` schema does not
- * carry yet.
+ * useUiPrefs.ts — preferences that belong to the SHELL, not to a workout.
  *
- * `saveSettings` runs everything through `coerceSettings`, which drops unknown
- * keys, and `src/storage/localStorage.ts` belongs to Phase 1 — so these three
- * audio toggles plus the first-run flag live in their own `hamr.` key instead
- * of being smuggled into the settings blob. Same namespace, same defensive
- * read/write rules, zero edits to a file this phase does not own.
+ * This file used to also carry three audio toggles (`levelAnnouncementEnabled`,
+ * `restWarning30Enabled`, `restWarning10Enabled`) because Phase 1's `Settings`
+ * schema had no room for them. That arrangement is what let them rot: they were
+ * persisted here, merged into the object passed to `createWorkoutSession`, and
+ * read by nothing in the engine, and TypeScript could not see the gap because
+ * they arrived as extra properties on a value rather than on a literal. They
+ * are `Settings` fields now (see `storage/localStorage.ts`), with a one-time
+ * migration out of this key so an OFF switch stays OFF.
  *
- * Later phase: fold these into `Settings` and delete this file.
+ * What is left is genuinely UI-only: whether the first-run card was dismissed.
+ * Nothing in the engine or the audio layer should ever read this file.
  */
 
 import { useCallback, useState } from 'react'
 
 export interface UiPrefs {
-  levelAnnouncementEnabled: boolean
-  restWarning30Enabled: boolean
-  restWarning10Enabled: boolean
   firstRunDismissed: boolean
 }
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
-  levelAnnouncementEnabled: true,
-  restWarning30Enabled: true,
-  restWarning10Enabled: true,
   firstRunDismissed: false,
 }
 
@@ -50,7 +47,19 @@ function readPrefs(): UiPrefs {
 function writePrefs(prefs: UiPrefs): void {
   try {
     if (typeof localStorage === 'undefined') return
-    localStorage.setItem(UI_PREFS_KEY, JSON.stringify(prefs))
+    // Merge over whatever is already there instead of replacing it: the three
+    // migrated cue toggles may still be sitting in this blob, and clobbering
+    // them before `loadSettings()` has read them would silently reset a switch
+    // the user turned off.
+    let existing: Record<string, unknown> = {}
+    try {
+      const raw = localStorage.getItem(UI_PREFS_KEY)
+      const parsed = raw ? (JSON.parse(raw) as unknown) : null
+      if (parsed && typeof parsed === 'object') existing = parsed as Record<string, unknown>
+    } catch {
+      /* unreadable blob: fall through and write ours */
+    }
+    localStorage.setItem(UI_PREFS_KEY, JSON.stringify({ ...existing, ...prefs }))
   } catch {
     /* private mode / quota: degrade, never crash */
   }

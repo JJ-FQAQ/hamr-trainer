@@ -15,8 +15,8 @@ const s = shuttlesStep
 const rest = restSeconds
 
 /**
- * 1. The flagship. Level 5 is where Jin's HAMR currently lives and Level 6 is
- *    the next gate; the bridge feeds progressively more L6 into an L5 base
+ * 1. The flagship. Written for a runner sitting at Level 5 whose next gate is
+ *    Level 6; the bridge feeds progressively more L6 into an L5 base
  *    (6+2, 5+3, 4+4) so total volume stays at 24 shuttles while the share run
  *    at the harder pace climbs from 25% to 50%.
  */

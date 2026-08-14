@@ -4,13 +4,10 @@ import { unsupportedReason } from '../hooks/capabilities'
 import { USING_MOCK_SESSION } from '../hooks/sessionFactory'
 import type { SessionSupports } from '../hooks/sessionContract'
 import type { Settings } from '../storage/localStorage'
-import type { UiPrefs } from '../hooks/useUiPrefs'
 
 interface Props {
   settings: Settings
   updateSettings: (patch: Partial<Settings>) => void
-  prefs: UiPrefs
-  updatePrefs: (patch: Partial<UiPrefs>) => void
   supports: SessionSupports
   onRestoreDefaults: () => void
   onShowFirstRun: () => void
@@ -19,8 +16,6 @@ interface Props {
 export function SettingsPage({
   settings,
   updateSettings,
-  prefs,
-  updatePrefs,
   supports,
   onRestoreDefaults,
   onShowFirstRun,
@@ -75,22 +70,30 @@ export function SettingsPage({
       />
       <Toggle
         label="Announce level changes"
-        checked={prefs.levelAnnouncementEnabled}
+        checked={settings.levelAnnouncementEnabled}
         disabledReason={speechWhy}
-        onChange={(v) => updatePrefs({ levelAnnouncementEnabled: v })}
-        description='Says "Level 6" when the pace steps up.'
+        onChange={(v) => updateSettings({ levelAnnouncementEnabled: v })}
+        description='Says "Level 6" when the pace steps up. The level-change tone plays either way.'
       />
       <Toggle
         label="30 second rest warning"
-        checked={prefs.restWarning30Enabled}
+        checked={settings.restWarning30Enabled}
         disabledReason={audioWhy}
-        onChange={(v) => updatePrefs({ restWarning30Enabled: v })}
+        onChange={(v) => updateSettings({ restWarning30Enabled: v })}
+        description="The last five seconds and GO always sound."
       />
       <Toggle
         label="10 second rest warning"
-        checked={prefs.restWarning10Enabled}
+        checked={settings.restWarning10Enabled}
         disabledReason={audioWhy}
-        onChange={(v) => updatePrefs({ restWarning10Enabled: v })}
+        onChange={(v) => updateSettings({ restWarning10Enabled: v })}
+      />
+      <Toggle
+        label="Halfway tick"
+        checked={settings.halfwayCueEnabled}
+        disabledReason={audioWhy}
+        onChange={(v) => updateSettings({ halfwayCueEnabled: v })}
+        description="Soft tick between beeps: you should be at the 10 m mark. Applies to the next workout you start."
       />
 
       <h2 className="page__h2">Screen</h2>

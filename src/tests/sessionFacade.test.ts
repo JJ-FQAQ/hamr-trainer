@@ -14,7 +14,12 @@ import { restSeconds, shuttlesStep } from '../engine/workoutScheduler'
 import type { Workout } from '../engine/workoutScheduler'
 import { shuttleIntervalMs } from '../engine/hamrTiming'
 import { TURN_TECHNIQUE } from '../data/presets'
-import { FakeAudioContext, createVisibilityHarness } from './fakeAudio'
+import {
+  FakeAudioContext,
+  RecordingAudio,
+  createRecordingVoiceScope,
+  createVisibilityHarness,
+} from './fakeAudio'
 import { FakeClock } from './fakeClock'
 
 const L5_INTERVAL = shuttleIntervalMs(5)
@@ -381,6 +386,174 @@ describe('with a live AudioContext', () => {
     session.updateSettings({ beepEnabled: false })
     expect(ctx.gains[0].gain.value).toBe(0)
     session.dispose()
+  })
+})
+
+/* ------------------------------------------------------------ cue toggles */
+
+/**
+ * REGRESSION SUITE.
+ *
+ * `levelAnnouncementEnabled`, `restWarning30Enabled` and `restWarning10Enabled`
+ * shipped as switches that did nothing: persisted, merged into the object handed
+ * to `createWorkoutSession`, and read by no line of `src/engine` or `src/audio`.
+ * Every test below runs the SAME workout twice, once with the flag on and once
+ * with it off, and asserts the cue set actually differs — a gate that a
+ * "settings are stored correctly" test can never catch.
+ *
+ * Nothing here can make a sound: `RecordingAudio` writes cue names to an array
+ * and never constructs an AudioContext.
+ */
+describe('the settings that gate cues', () => {
+  interface CueRig {
+    clock: FakeClock
+    audio: RecordingAudio
+    session: ReturnType<typeof createWorkoutSession>
+    spoken: string[]
+    /** Run to completion, pumping the cue scheduler the way the 1 Hz tick would. */
+    runToEnd(): void
+  }
+
+  function cueRig(workout: Workout, settings: Partial<Settings> = {}): CueRig {
+    const clock = new FakeClock(1_000)
+    const audio = new RecordingAudio(clock, { volume: DEFAULT_SETTINGS.volume })
+    const voice = createRecordingVoiceScope()
+    const pumps: Array<() => void> = []
+    const session = createWorkoutSession(
+      workout,
+      { ...DEFAULT_SETTINGS, ...settings },
+      {
+        clock,
+        audio,
+        voice: createVoiceEngine({ scope: voice.scope }),
+        haptics: createHaptics({ scope: { vibrate: null } }),
+        support: NO_SUPPORT,
+        setInterval: (callback) => {
+          pumps.push(callback)
+          return pumps.length
+        },
+        clearInterval: () => undefined,
+        onVisibilityChange: () => () => undefined,
+        isVisible: () => true,
+      },
+    )
+    return {
+      clock,
+      audio,
+      session,
+      spoken: voice.spoken,
+      runToEnd(): void {
+        for (let i = 0; i < 400; i += 1) {
+          if (session.getSnapshot().status === 'complete') return
+          clock.advance(500)
+          for (const callback of pumps) callback()
+        }
+        throw new Error('workout never completed')
+      },
+    }
+  }
+
+  /** Run TWO_ROUNDS start to finish and hand back what was played and said. */
+  async function play(settings: Partial<Settings> = {}) {
+    const rig = cueRig(TWO_ROUNDS, settings)
+    await rig.session.start()
+    rig.runToEnd()
+    const result = {
+      cues: rig.audio.kinds(),
+      restWarnings: rig.audio.countOf('restWarning'),
+      levelChanges: rig.audio.countOf('levelChange'),
+      halfways: rig.audio.countOf('halfway'),
+      shuttles: rig.audio.countOf('shuttle'),
+      spoken: [...rig.spoken],
+    }
+    rig.session.dispose()
+    return result
+  }
+
+  it('sounds all seven rest warnings when both switches are on', async () => {
+    const on = await play()
+    // 30, 10, 5, 4, 3, 2, 1 across the single 30 s rest.
+    expect(on.restWarnings).toBe(7)
+  })
+
+  it('drops exactly one warning when the 30 s switch is off', async () => {
+    const off = await play({ restWarning30Enabled: false })
+    expect(off.restWarnings).toBe(6)
+    // and nothing else changed
+    expect(off.shuttles).toBe(7)
+    expect(off.cues.filter((k) => k === 'go')).toHaveLength(2) // countdown GO + rest end
+  })
+
+  it('drops exactly one warning when the 10 s switch is off', async () => {
+    const off = await play({ restWarning10Enabled: false })
+    expect(off.restWarnings).toBe(6)
+  })
+
+  it('still runs the 5-4-3-2-1 and GO with both warnings switched off', async () => {
+    const off = await play({ restWarning30Enabled: false, restWarning10Enabled: false })
+    // The last five seconds are not anyone's to turn off: they are how you know
+    // when to be back on the line.
+    expect(off.restWarnings).toBe(5)
+    expect(off.cues).toContain('go')
+  })
+
+  it('speaks the level change only when the announcement is on', async () => {
+    const on = await play({ levelAnnouncementEnabled: true })
+    const off = await play({ levelAnnouncementEnabled: false })
+
+    expect(on.spoken).toContain('Level 6')
+    expect(off.spoken).not.toContain('Level 6')
+  })
+
+  it('still plays the level-change TONE when the announcement is off', async () => {
+    const on = await play({ levelAnnouncementEnabled: true })
+    const off = await play({ levelAnnouncementEnabled: false })
+
+    // The voice is optional decoration; being told the pace changed is not.
+    expect(off.levelChanges).toBe(1)
+    expect(off.levelChanges).toBe(on.levelChanges)
+    // Rest / Go / Workout complete are unaffected by the level switch.
+    expect(off.spoken).toContain('Rest')
+    expect(off.spoken).toContain('Workout complete')
+  })
+
+  it('ticks between beeps only when the halfway cue is on', async () => {
+    const off = await play()
+    const on = await play({ halfwayCueEnabled: true })
+
+    expect(off.halfways).toBe(0)
+    expect(on.halfways).toBe(on.shuttles)
+    expect(on.shuttles).toBe(7)
+  })
+
+  it('says nothing at all with voice cues off, and beeps just the same', async () => {
+    const off = await play({ voiceCuesEnabled: false })
+    expect(off.spoken).toEqual([])
+    expect(off.shuttles).toBe(7)
+  })
+
+  it('schedules no cue at all with the beep off', async () => {
+    const off = await play({ beepEnabled: false })
+    expect(off.cues).toEqual([])
+  })
+
+  it('drops the countdown ticks when the countdown is set to zero', async () => {
+    const withCountdown = await play({ countdownSeconds: 3 })
+    const without = await play({ countdownSeconds: 0 })
+
+    expect(withCountdown.cues.filter((k) => k === 'countdown')).toHaveLength(3)
+    expect(without.cues.filter((k) => k === 'countdown')).toHaveLength(0)
+  })
+
+  it('applies a mid-session toggle to cues that are not queued yet', async () => {
+    const rig = cueRig(TWO_ROUNDS, { restWarning30Enabled: true, restWarning10Enabled: true })
+    await rig.session.start()
+    // Switch both off before the rest is anywhere near the lookahead horizon.
+    rig.session.updateSettings({ restWarning30Enabled: false, restWarning10Enabled: false })
+    rig.runToEnd()
+
+    expect(rig.audio.countOf('restWarning')).toBe(5)
+    rig.session.dispose()
   })
 })
 

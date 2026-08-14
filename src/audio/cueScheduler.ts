@@ -158,6 +158,8 @@ export const defaultCueFor: CueMapper = (event, index, events) => {
       return event.meta?.isGo === true ? 'go' : 'countdown'
     case 'shuttle':
       return 'shuttle'
+    case 'halfway':
+      return 'halfway'
     case 'levelChange':
       return 'levelChange'
     case 'restStart': {

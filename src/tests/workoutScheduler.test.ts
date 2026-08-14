@@ -189,6 +189,52 @@ describe('compileWorkout — rest steps', () => {
   })
 })
 
+describe('compileWorkout — the halfway cue', () => {
+  const workout = makeWorkout([shuttlesStep(5, 3)], 'halfway')
+  const interval = shuttleIntervalMs(5)
+
+  it('emits nothing extra unless it is asked for', () => {
+    const events = compileWorkoutEvents(workout, NO_COUNTDOWN)
+    expect(onlyKind(events, 'halfway')).toHaveLength(0)
+  })
+
+  it('puts one tick at the midpoint of every shuttle interval', () => {
+    const events = compileWorkoutEvents(workout, { ...NO_COUNTDOWN, halfwayCue: true })
+    const ticks = onlyKind(events, 'halfway')
+
+    expect(ticks).toHaveLength(3)
+    expect(ticks.map((e) => e.atMs)).toEqual([0.5, 1.5, 2.5].map((n) => n * interval))
+    // Exactly half an interval before each beep, which is the 10 m mark.
+    const shuttles = onlyKind(events, 'shuttle')
+    ticks.forEach((tick, i) => {
+      expect(shuttles[i].atMs - tick.atMs).toBeCloseTo(interval / 2, 9)
+    })
+  })
+
+  it('never credits a tick as a completed shuttle', () => {
+    const compiled = compileWorkout(workout, { ...NO_COUNTDOWN, halfwayCue: true })
+    for (const tick of onlyKind(compiled.events, 'halfway')) {
+      expect(tick.globalShuttle).toBeUndefined()
+    }
+    // Distance and shuttle totals are untouched by the extra events.
+    expect(compiled.totalShuttles).toBe(3)
+    expect(compiled.totalMeters).toBe(60)
+  })
+
+  it('interleaves tick and beep instead of reordering the timeline', () => {
+    const events = compileWorkoutEvents(workout, { ...NO_COUNTDOWN, halfwayCue: true })
+    expect(kindsOf(events)).toEqual([
+      'halfway',
+      'shuttle',
+      'halfway',
+      'shuttle',
+      'halfway',
+      'shuttle',
+      'complete',
+    ])
+  })
+})
+
 describe('compileWorkout — manual steps', () => {
   const workout = makeWorkout(
     [manualStep('20m out, 20m back', 2), restStep(30_000), manualStep('20m out, 20m back', 2)],

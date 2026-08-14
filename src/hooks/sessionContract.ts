@@ -34,17 +34,13 @@ export interface SessionSupports {
 }
 
 /**
- * The stored `Settings` plus three UI toggles Phase 1's storage schema does not
- * carry yet. They are persisted separately (see `useUiPrefs`) and merged in
- * here so the session receives one object. `extends Settings` means this is
- * still assignable to a `createWorkoutSession(workout, settings: Settings)`
- * signature if 2A's is narrower.
+ * What the session is constructed from. This used to be `Settings` plus three
+ * toggles kept in a separate store and merged in on the way past — an
+ * arrangement in which nothing in the engine read them and nothing complained.
+ * The toggles are ordinary `Settings` fields now, so one type describes the
+ * whole surface and a missing consumer shows up as a type error.
  */
-export interface SessionSettings extends Settings {
-  levelAnnouncementEnabled: boolean
-  restWarning30Enabled: boolean
-  restWarning10Enabled: boolean
-}
+export type SessionSettings = Settings
 
 export interface SessionSnapshot {
   status: SessionStatus
