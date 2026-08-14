@@ -2,12 +2,65 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+
+    <!--
+      viewport-fit=cover is what lets the layout reach under the notch and the
+      home indicator on an iPhone. Without it, a standalone web app gets letter-
+      boxed with black bars and looks like a website in a costume. Phase 2B's CSS
+      pairs this with env(safe-area-inset-*) padding.
+      user-scalable=no is deliberately NOT set: pinch-zoom is an accessibility
+      feature, and nothing here breaks when it is used.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+
+    <title>HAMR Trainer</title>
+    <meta
+      name="description"
+      content="Drift-free pacing for the USAF 20 m HAMR shuttle run. Works offline."
+    />
+
+    <!-- Tints the iOS status bar and the Android task-switcher card. Must match
+         the manifest's theme_color or the two disagree on install. -->
+    <meta name="theme-color" content="#0B1017" />
+    <meta name="color-scheme" content="dark" />
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>hamr_trainer</title>
+
+    <!--
+      WebKit documents that a rel="apple-touch-icon" link takes PRECEDENCE over
+      the manifest's icons when iOS builds the Home Screen icon, so this link
+      stays even though the manifest declares the same set. Shipping both is the
+      only way to be sure the right art is used on the one platform that matters.
+    -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!--
+      The legacy Apple meta tags. Whether they are still REQUIRED alongside a
+      web app manifest with display:standalone is genuinely unverified — Apple's
+      own docs have said both things across versions. Shipping both costs two
+      lines and nothing else, so both ship.
+      black-translucent puts the page under the status bar, which is what
+      viewport-fit=cover above is for.
+    -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="HAMR" />
+
+    <!-- Pre-mount background only, so there is no white flash before React
+         paints. Phase 2B's stylesheet owns everything after that. -->
+    <style>
+      html {
+        background-color: #0b1017;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>HAMR Trainer needs JavaScript to time your shuttles.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
