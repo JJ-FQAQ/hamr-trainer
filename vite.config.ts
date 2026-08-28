@@ -1,6 +1,40 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+
+/**
+ * Build number = `git rev-list --count HEAD`. One integer, the same thing every
+ * other app in the fleet shows.
+ *
+ * This one is stamped at BUILD time, not read at runtime, and that is forced:
+ * the app ships as static files on GitHub Pages with no server, so there is
+ * nothing in the browser that can shell out to git. The tradeoff, stated
+ * plainly: a number baked into a bundle can in principle describe older code
+ * than the repo it came from. Here it cannot drift in the way a hand-written
+ * version does, because the artifact IS the build — deploy.yml checks out,
+ * builds, and uploads dist/ from the same run, so the stamp and the code in
+ * dist/ are always the same commit. It goes wrong only if someone uploads a
+ * stale dist/ by hand, which is not how this deploys.
+ *
+ * CI note: deploy.yml sets fetch-depth: 0. Without it actions/checkout takes a
+ * depth-1 clone and this returns 1 — a plausible-looking wrong number, which
+ * is worse than no number.
+ *
+ * Unreadable git → null → the UI renders "#—". Never 0, never a guess.
+ */
+function commitCount(): number | null {
+  try {
+    const out = execFileSync('git', ['rev-list', '--count', 'HEAD'], {
+      cwd: import.meta.dirname,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    return /^\d+$/.test(out) ? Number(out) : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * Deployed to GitHub Pages at https://JJ-FQAQ.github.io/hamr-trainer/, so every
@@ -24,6 +58,10 @@ const THEME_COLOR = '#07090c'
 
 export default defineConfig({
   base: BASE,
+  define: {
+    // Inlined into the bundle at build time; see commitCount() above.
+    __BUILD_COMMITS__: JSON.stringify(commitCount()),
+  },
   plugins: [
     react(),
     VitePWA({
