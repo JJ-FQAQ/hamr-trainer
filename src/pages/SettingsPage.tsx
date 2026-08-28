@@ -138,7 +138,22 @@ export function SettingsPage({
         />
       ) : null}
 
-      <h2 className="page__h2">About</h2>
+      <h2 className="page__h2 page__h2--ver">
+        About
+        {/* Build number = commit count, stamped by vite.config.ts at build time.
+            Absolutely positioned so it adds no height and moves nothing on the
+            page. "#—" when git was unreadable at build; never 0, never a guess. */}
+        <span
+          className="build-ver"
+          title={
+            typeof __BUILD_COMMITS__ === 'number'
+              ? 'commit count of the build this app was compiled from (git rev-list --count HEAD)'
+              : 'build number unavailable — git could not be read when this bundle was built'
+          }
+        >
+          {typeof __BUILD_COMMITS__ === 'number' ? `#${__BUILD_COMMITS__}` : '#—'}
+        </span>
+      </h2>
       <p className="hint">
         For best timing reliability, keep HAMR Trainer open and the screen on during your workout.
         iOS throttles background tabs, so a phone that sleeps or switches apps can miss beeps.

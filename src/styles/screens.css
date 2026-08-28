@@ -21,6 +21,26 @@
   margin-top: 8px;
 }
 
+/* Build number, parked at the right edge of the About heading. Out of flow, so
+   the heading's box and everything under it sit exactly where they did. */
+.page__h2--ver {
+  position: relative;
+}
+.build-ver {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--dim);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
 .empty {
   color: var(--dim);
   font-size: 15px;
